@@ -1,4 +1,14 @@
-import type { GoalMetric, GoalDirection, HealthGoals, GoalStatus, Summary, SeedPoint, Granularity } from '@/types/health';
+import type {
+  GoalMetric,
+  GoalDirection,
+  HealthGoals,
+  GoalStatus,
+  Summary,
+  SeedPoint,
+  Granularity,
+  DailyAchievement,
+  AchievementLevel,
+} from '@/types/health';
 import { avgNonNull, sumNonNull } from '@/lib/healthUtils';
 
 export const DEFAULT_GOALS: HealthGoals = {
@@ -106,3 +116,103 @@ export function formatGoalProgress(p: number | null): string {
   if (p === null) return '—';
   return `${Math.round(p * 100)}%`;
 }
+
+const METRIC_ORDER: GoalMetric[] = ['steps', 'sleepHours', 'waterMl', 'heartRateResting', 'heartRateActive'];
+
+export function calcAchievementLevel(achievedCount: number, totalMetrics: number): AchievementLevel {
+  if (totalMetrics === 0) return 'none';
+  const ratio = achievedCount / totalMetrics;
+  if (ratio >= 1) return 'full';
+  if (ratio >= 0.8) return 'high';
+  if (ratio >= 0.5) return 'medium';
+  if (ratio > 0) return 'low';
+  return 'none';
+}
+
+export function computeDailyAchievement(point: SeedPoint, goals: HealthGoals): DailyAchievement {
+  const details = {} as Record<GoalMetric, boolean | null>;
+  let achievedCount = 0;
+  let hasDataCount = 0;
+
+  for (const m of METRIC_ORDER) {
+    const val = point[m];
+    if (val === null) {
+      details[m] = null;
+      continue;
+    }
+    hasDataCount += 1;
+    const meta = GOAL_META[m];
+    const achieved = isGoalAchieved(val, goals[m], meta.direction);
+    details[m] = achieved;
+    if (achieved) achievedCount += 1;
+  }
+
+  const totalMetrics = METRIC_ORDER.length;
+  const level: AchievementLevel = hasDataCount === 0 ? 'none' : calcAchievementLevel(achievedCount, totalMetrics);
+
+  return {
+    timestamp: point.timestamp,
+    achievedCount,
+    totalMetrics,
+    level,
+    details,
+  };
+}
+
+export function computeAllDailyAchievements(points: SeedPoint[], goals: HealthGoals): DailyAchievement[] {
+  return points.map((p) => computeDailyAchievement(p, goals));
+}
+
+export function calcAchievementStats(achievements: DailyAchievement[]): {
+  totalDays: number;
+  fullDays: number;
+  partialDays: number;
+  noneDays: number;
+  averageRate: number;
+} {
+  if (achievements.length === 0) {
+    return { totalDays: 0, fullDays: 0, partialDays: 0, noneDays: 0, averageRate: 0 };
+  }
+
+  let fullDays = 0;
+  let partialDays = 0;
+  let noneDays = 0;
+  let totalRate = 0;
+
+  for (const a of achievements) {
+    if (a.level === 'none') {
+      noneDays += 1;
+      continue;
+    }
+    if (a.level === 'full') fullDays += 1;
+    else partialDays += 1;
+    totalRate += a.achievedCount / a.totalMetrics;
+  }
+
+  const daysWithData = achievements.length - noneDays;
+  const averageRate = daysWithData > 0 ? totalRate / daysWithData : 0;
+
+  return {
+    totalDays: achievements.length,
+    fullDays,
+    partialDays,
+    noneDays,
+    averageRate,
+  };
+}
+
+export const ACHIEVEMENT_LEVEL_COLORS: Record<AchievementLevel, string> = {
+  none: '#f1f5f9',
+  low: '#fecaca',
+  medium: '#fde68a',
+  high: '#bbf7d0',
+  full: '#22c55e',
+};
+
+export const ACHIEVEMENT_LEVEL_LABELS: Record<AchievementLevel, string> = {
+  none: '无数据',
+  low: '大部分未达标',
+  medium: '部分达标',
+  high: '大部分达标',
+  full: '全部达标',
+};

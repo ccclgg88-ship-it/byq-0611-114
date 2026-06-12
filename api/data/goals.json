@@ -1,0 +1,7 @@
+{
+  "steps": 8000,
+  "sleepHours": 7.5,
+  "waterMl": 2000,
+  "heartRateResting": 70,
+  "heartRateActive": 120
+}

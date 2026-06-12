@@ -25,6 +25,16 @@ export interface GoalStatus {
   progress: number | null;
 }
 
+export type AchievementLevel = 'none' | 'low' | 'medium' | 'high' | 'full';
+
+export interface DailyAchievement {
+  timestamp: string;
+  achievedCount: number;
+  totalMetrics: number;
+  level: AchievementLevel;
+  details: Record<GoalMetric, boolean | null>;
+}
+
 export interface HealthMetricPoint {
   timestamp: string;
   steps: number | null;

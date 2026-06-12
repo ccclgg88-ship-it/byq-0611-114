@@ -40,6 +40,7 @@ import SleepBarChart from '@/components/charts/SleepBarChart';
 import WaterRingChart from '@/components/charts/WaterRingChart';
 import CalendarHeatmap from '@/components/charts/CalendarHeatmap';
 import HeartRateChart from '@/components/charts/HeartRateChart';
+import AchievementCalendar from '@/components/charts/AchievementCalendar';
 import GoalSettingModal from '@/components/GoalSettingModal';
 import { cn } from '@/lib/utils';
 
@@ -360,6 +361,8 @@ export default function HealthDashboard() {
           <WaterRingChart points={displayPoints} isMobile={isMobile} />
 
           <CalendarHeatmap points={dailyPoints} isMobile={isMobile} />
+
+          <AchievementCalendar points={dailyPoints} goals={goals} isMobile={isMobile} />
 
           <HeartRateChart points={displayPoints} isMobile={isMobile} />
         </div>

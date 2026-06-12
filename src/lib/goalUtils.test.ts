@@ -9,6 +9,12 @@ import {
   buildAllGoalStatuses,
   formatGoalProgress,
   computeDailyCurrent,
+  calcAchievementLevel,
+  computeDailyAchievement,
+  computeAllDailyAchievements,
+  calcAchievementStats,
+  ACHIEVEMENT_LEVEL_COLORS,
+  ACHIEVEMENT_LEVEL_LABELS,
 } from '@/lib/goalUtils';
 import type { HealthGoals, GoalMetric, GoalDirection, SeedPoint, Summary, Granularity } from '@/types/health';
 
@@ -196,5 +202,171 @@ describe('computeDailyCurrent', () => {
       { timestamp: '2024-01-01', steps: null, sleepHours: null, waterMl: null, heartRateResting: null, heartRateActive: null },
     ];
     expect(computeDailyCurrent(empty, 'steps', 'day')).toBeNull();
+  });
+});
+
+describe('calcAchievementLevel 达标等级', () => {
+  it('5/5 全部达标 = full', () => {
+    expect(calcAchievementLevel(5, 5)).toBe('full');
+  });
+
+  it('4/5 = high (80%)', () => {
+    expect(calcAchievementLevel(4, 5)).toBe('high');
+  });
+
+  it('3/5 = medium (60%)', () => {
+    expect(calcAchievementLevel(3, 5)).toBe('medium');
+  });
+
+  it('2/5 = low (40%)', () => {
+    expect(calcAchievementLevel(2, 5)).toBe('low');
+  });
+
+  it('1/5 = low (20%)', () => {
+    expect(calcAchievementLevel(1, 5)).toBe('low');
+  });
+
+  it('0/5 = none', () => {
+    expect(calcAchievementLevel(0, 5)).toBe('none');
+  });
+
+  it('totalMetrics=0 返回 none', () => {
+    expect(calcAchievementLevel(0, 0)).toBe('none');
+  });
+});
+
+describe('computeDailyAchievement 单日达标计算', () => {
+  const allAchieved: SeedPoint = {
+    timestamp: '2024-01-15',
+    steps: 10000,
+    sleepHours: 8,
+    waterMl: 2500,
+    heartRateResting: 60,
+    heartRateActive: 130,
+  };
+
+  const noneAchieved: SeedPoint = {
+    timestamp: '2024-01-16',
+    steps: 1000,
+    sleepHours: 4,
+    waterMl: 500,
+    heartRateResting: 90,
+    heartRateActive: 80,
+  };
+
+  const partial: SeedPoint = {
+    timestamp: '2024-01-17',
+    steps: 8000,
+    sleepHours: 6,
+    waterMl: 2000,
+    heartRateResting: 75,
+    heartRateActive: 100,
+  };
+
+  const allNull: SeedPoint = {
+    timestamp: '2024-01-18',
+    steps: null,
+    sleepHours: null,
+    waterMl: null,
+    heartRateResting: null,
+    heartRateActive: null,
+  };
+
+  it('全部达标 → level=full, achievedCount=5', () => {
+    const r = computeDailyAchievement(allAchieved, DEFAULT_GOALS);
+    expect(r.level).toBe('full');
+    expect(r.achievedCount).toBe(5);
+    expect(r.totalMetrics).toBe(5);
+    expect(r.timestamp).toBe('2024-01-15');
+  });
+
+  it('全未达标 → level=low, achievedCount=0', () => {
+    const r = computeDailyAchievement(noneAchieved, DEFAULT_GOALS);
+    expect(r.level).toBe('none');
+    expect(r.achievedCount).toBe(0);
+  });
+
+  it('部分达标 → 正确统计每个指标', () => {
+    const r = computeDailyAchievement(partial, DEFAULT_GOALS);
+    expect(r.details.steps).toBe(true);
+    expect(r.details.sleepHours).toBe(false);
+    expect(r.details.waterMl).toBe(true);
+    expect(r.details.heartRateResting).toBe(false);
+    expect(r.details.heartRateActive).toBe(false);
+    expect(r.achievedCount).toBe(2);
+    expect(r.level).toBe('low');
+  });
+
+  it('全部空值 → level=none, details 全为 null', () => {
+    const r = computeDailyAchievement(allNull, DEFAULT_GOALS);
+    expect(r.level).toBe('none');
+    expect(r.achievedCount).toBe(0);
+    expect(r.details.steps).toBeNull();
+    expect(r.details.heartRateResting).toBeNull();
+  });
+
+  it('静息心率为反向指标：低于目标算达标', () => {
+    const r = computeDailyAchievement(allAchieved, DEFAULT_GOALS);
+    expect(r.details.heartRateResting).toBe(true);
+  });
+});
+
+describe('computeAllDailyAchievements 批量计算', () => {
+  const points: SeedPoint[] = [
+    { timestamp: '2024-01-01', steps: 9000, sleepHours: 8, waterMl: 2200, heartRateResting: 65, heartRateActive: 130 },
+    { timestamp: '2024-01-02', steps: 7000, sleepHours: 6, waterMl: 1500, heartRateResting: 80, heartRateActive: 100 },
+    { timestamp: '2024-01-03', steps: null, sleepHours: null, waterMl: null, heartRateResting: null, heartRateActive: null },
+  ];
+
+  it('返回相同长度的数组', () => {
+    const result = computeAllDailyAchievements(points, DEFAULT_GOALS);
+    expect(result.length).toBe(3);
+  });
+
+  it('按顺序计算', () => {
+    const result = computeAllDailyAchievements(points, DEFAULT_GOALS);
+    expect(result[0].level).toBe('full');
+    expect(result[2].level).toBe('none');
+  });
+});
+
+describe('calcAchievementStats 统计', () => {
+  const makePoints = (): SeedPoint[] => [
+    { timestamp: '2024-01-01', steps: 9000, sleepHours: 8, waterMl: 2200, heartRateResting: 65, heartRateActive: 130 },
+    { timestamp: '2024-01-02', steps: 9000, sleepHours: 8, waterMl: 2200, heartRateResting: 65, heartRateActive: 130 },
+    { timestamp: '2024-01-03', steps: 8000, sleepHours: 6, waterMl: 2000, heartRateResting: 70, heartRateActive: 100 },
+    { timestamp: '2024-01-04', steps: null, sleepHours: null, waterMl: null, heartRateResting: null, heartRateActive: null },
+  ];
+
+  it('正确统计 full/partial/none 天数', () => {
+    const achievements = computeAllDailyAchievements(makePoints(), DEFAULT_GOALS);
+    const stats = calcAchievementStats(achievements);
+    expect(stats.totalDays).toBe(4);
+    expect(stats.fullDays).toBe(2);
+    expect(stats.partialDays).toBe(1);
+    expect(stats.noneDays).toBe(1);
+  });
+
+  it('averageRate 只统计有数据的天', () => {
+    const achievements = computeAllDailyAchievements(makePoints(), DEFAULT_GOALS);
+    const stats = calcAchievementStats(achievements);
+    expect(stats.averageRate).toBeGreaterThan(0);
+    expect(stats.averageRate).toBeLessThanOrEqual(1);
+  });
+
+  it('空数组返回 0 值', () => {
+    const stats = calcAchievementStats([]);
+    expect(stats.totalDays).toBe(0);
+    expect(stats.fullDays).toBe(0);
+    expect(stats.averageRate).toBe(0);
+  });
+});
+
+describe('ACHIEVEMENT 常量', () => {
+  it('5 个等级都有颜色和标签', () => {
+    expect(Object.keys(ACHIEVEMENT_LEVEL_COLORS).length).toBe(5);
+    expect(Object.keys(ACHIEVEMENT_LEVEL_LABELS).length).toBe(5);
+    expect(ACHIEVEMENT_LEVEL_LABELS.full).toBe('全部达标');
+    expect(ACHIEVEMENT_LEVEL_LABELS.none).toBe('无数据');
   });
 });
