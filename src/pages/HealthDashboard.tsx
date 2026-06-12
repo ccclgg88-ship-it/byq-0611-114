@@ -9,9 +9,19 @@ import {
   Calendar,
   CalendarDays,
   CalendarRange,
+  Target,
 } from 'lucide-react';
 import html2canvas from 'html2canvas';
-import type { Granularity, HealthMetricsResponse, SeedPoint, BrushRange, Summary, MetricSeries } from '@/types/health';
+import type {
+  Granularity,
+  HealthMetricsResponse,
+  SeedPoint,
+  BrushRange,
+  Summary,
+  MetricSeries,
+  GoalMetric,
+  GoalStatus,
+} from '@/types/health';
 import { fetchHealthMetrics, fetchRawSeedData } from '@/services/healthApi';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useBrushSync } from '@/hooks/useBrushSync';
@@ -21,6 +31,8 @@ import {
   filterByDateRange,
   getDateRangeForGranularity,
 } from '@/lib/healthUtils';
+import { buildGoalStatus, computeDailyCurrent } from '@/lib/goalUtils';
+import { useGoals } from '@/store/useGoals';
 import KPICard from '@/components/KPICard';
 import { SkeletonDashboard, TimeoutError } from '@/components/Skeleton';
 import StepsLineChart from '@/components/charts/StepsLineChart';
@@ -28,6 +40,7 @@ import SleepBarChart from '@/components/charts/SleepBarChart';
 import WaterRingChart from '@/components/charts/WaterRingChart';
 import CalendarHeatmap from '@/components/charts/CalendarHeatmap';
 import HeartRateChart from '@/components/charts/HeartRateChart';
+import GoalSettingModal from '@/components/GoalSettingModal';
 import { cn } from '@/lib/utils';
 
 type LoadState = 'idle' | 'loading' | 'success' | 'error' | 'timeout';
@@ -46,6 +59,9 @@ export default function HealthDashboard() {
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [metricsData, setMetricsData] = useState<HealthMetricsResponse | null>(null);
   const [allSeedPoints, setAllSeedPoints] = useState<SeedPoint[]>([]);
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+
+  const { goals, init: initGoals } = useGoals();
 
   const stepsSeries = useMemo((): MetricSeries => {
     const found = metricsData?.series.find((s) => s.metric === 'steps');
@@ -104,12 +120,32 @@ export default function HealthDashboard() {
     return filterByDateRange(allSeedPoints, from, to);
   }, [allSeedPoints, brushRange, granularity]);
 
+  const goalStatuses = useMemo<Record<GoalMetric, GoalStatus | null>>(() => {
+    const empty: Record<GoalMetric, GoalStatus | null> = {
+      steps: null,
+      sleepHours: null,
+      waterMl: null,
+      heartRateResting: null,
+      heartRateActive: null,
+    };
+    if (!displaySummary || dailyPoints.length === 0) return empty;
+
+    const metrics: GoalMetric[] = ['steps', 'sleepHours', 'waterMl', 'heartRateResting', 'heartRateActive'];
+    const out: Record<GoalMetric, GoalStatus | null> = { ...empty };
+    for (const m of metrics) {
+      const dailyAvg = computeDailyCurrent(dailyPoints, m, granularity);
+      out[m] = buildGoalStatus(dailyAvg, m, goals);
+    }
+    return out;
+  }, [displaySummary, dailyPoints, granularity, goals]);
+
   const loadData = useCallback(async () => {
     setLoadState('loading');
     try {
       const [metrics, raw] = await Promise.all([
         fetchHealthMetrics(granularity),
         fetchRawSeedData(),
+        initGoals(),
       ]);
       setMetricsData(metrics);
       setAllSeedPoints(raw);
@@ -122,7 +158,7 @@ export default function HealthDashboard() {
         setLoadState('error');
       }
     }
-  }, [granularity, resetBrush]);
+  }, [granularity, resetBrush, initGoals]);
 
   useEffect(() => {
     loadData();
@@ -201,6 +237,14 @@ export default function HealthDashboard() {
           <div className="flex items-center gap-3">
             <button
               type="button"
+              onClick={() => setGoalModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-50"
+            >
+              <Target className="h-4 w-4 text-amber-500" />
+              目标设置
+            </button>
+            <button
+              type="button"
               onClick={loadData}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-50"
             >
@@ -262,6 +306,7 @@ export default function HealthDashboard() {
               unit="步"
               icon={<Footprints className="h-4 w-4 text-emerald-500" />}
               chartId="chart-steps"
+              goalStatus={goalStatuses.steps ?? undefined}
             />
             <KPICard
               label="睡眠"
@@ -271,6 +316,7 @@ export default function HealthDashboard() {
               unit="小时/日"
               icon={<Moon className="h-4 w-4 text-indigo-500" />}
               chartId="chart-sleep"
+              goalStatus={goalStatuses.sleepHours ?? undefined}
             />
             <KPICard
               label="饮水"
@@ -280,6 +326,7 @@ export default function HealthDashboard() {
               unit="ml/日"
               icon={<Droplets className="h-4 w-4 text-sky-500" />}
               chartId="chart-water"
+              goalStatus={goalStatuses.waterMl ?? undefined}
             />
             <KPICard
               label="静息心率"
@@ -289,6 +336,7 @@ export default function HealthDashboard() {
               unit="bpm"
               icon={<Heart className="h-4 w-4 text-rose-500" />}
               chartId="chart-heart"
+              goalStatus={goalStatuses.heartRateResting ?? undefined}
             />
           </div>
         )}
@@ -320,6 +368,8 @@ export default function HealthDashboard() {
           数据为 Mock 演示数据 · 共 {allSeedPoints.length} 天记录 · 双击折线图可重置刷选
         </footer>
       </div>
+
+      <GoalSettingModal open={goalModalOpen} onClose={() => setGoalModalOpen(false)} />
     </div>
   );
 }

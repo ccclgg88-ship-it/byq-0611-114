@@ -2,6 +2,29 @@ export type Granularity = 'day' | 'week' | 'month';
 
 export type HeartRateZone = 'RESTING' | 'ACTIVE';
 
+export type GoalMetric = 'steps' | 'sleepHours' | 'waterMl' | 'heartRateResting' | 'heartRateActive';
+
+export type GoalDirection = 'gte' | 'lte';
+
+export interface HealthGoals {
+  steps: number;
+  sleepHours: number;
+  waterMl: number;
+  heartRateResting: number;
+  heartRateActive: number;
+}
+
+export interface GoalStatus {
+  metric: GoalMetric;
+  label: string;
+  current: number | null;
+  goal: number;
+  direction: GoalDirection;
+  unit: string;
+  achieved: boolean | null;
+  progress: number | null;
+}
+
 export interface HealthMetricPoint {
   timestamp: string;
   steps: number | null;

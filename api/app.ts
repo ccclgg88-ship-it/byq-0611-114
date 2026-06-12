@@ -13,6 +13,7 @@ import dotenv from 'dotenv'
 import { fileURLToPath } from 'url'
 import authRoutes from './routes/auth.js'
 import healthRoutes from './routes/health.js'
+import goalsRoutes from './routes/goals.js'
 
 // for esm mode
 const __filename = fileURLToPath(import.meta.url)
@@ -36,6 +37,7 @@ app.use(express.static(distPath))
  */
 app.use('/api/auth', authRoutes)
 app.use('/api/health', healthRoutes)
+app.use('/api/health', goalsRoutes)
 
 /**
  * error handler middleware
