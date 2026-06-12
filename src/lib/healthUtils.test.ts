@@ -9,6 +9,9 @@ import {
   buildSummary,
   filterSummaryByBrushRange,
   aggregateByGranularity,
+  getWeekMonday,
+  getMonthFirst,
+  generateExpectedTimestamps,
 } from '@/lib/healthUtils';
 import type { MetricSeries, SeedPoint, BrushRange } from '@/types/health';
 
@@ -292,8 +295,7 @@ describe('粒度聚合', () => {
 
   it('周粒度聚合并按时间排序', () => {
     const result = aggregateByGranularity(dayPoints, 'week');
-    expect(result.length).toBeGreaterThan(0);
-    expect(result.length).toBeLessThanOrEqual(3);
+    expect(result.length).toBeGreaterThanOrEqual(2);
     const totalSteps = result.reduce((sum, p) => sum + (p.steps || 0), 0);
     expect(totalSteps).toBe(10000);
     for (let i = 1; i < result.length; i++) {
@@ -303,18 +305,94 @@ describe('粒度聚合', () => {
 
   it('月粒度正确聚合步数总和', () => {
     const result = aggregateByGranularity(dayPoints, 'month');
-    expect(result.length).toBe(1);
-    expect(result[0].steps).toBe(10000);
+    expect(result.length).toBeGreaterThanOrEqual(1);
+    const totalSteps = result.reduce((sum, p) => sum + (p.steps || 0), 0);
+    expect(totalSteps).toBe(10000);
   });
 
   it('周粒度睡眠取平均值', () => {
     const result = aggregateByGranularity(dayPoints, 'week');
-    const firstWeek = result[0];
-    expect(firstWeek.sleepHours).toBeGreaterThan(0);
+    const firstWithData = result.find((p) => p.sleepHours !== null);
+    expect(firstWithData).toBeDefined();
+    expect(firstWithData!.sleepHours).toBeGreaterThan(0);
   });
 
   it('空数组返回空', () => {
     const result = aggregateByGranularity([], 'week');
     expect(result.length).toBe(0);
+  });
+
+  it('周粒度补全缺失周的时间点（空值）', () => {
+    const sparse: SeedPoint[] = [
+      { timestamp: '2024-01-01', steps: 1000, sleepHours: 7, waterMl: 2000, heartRateResting: 65, heartRateActive: 120 },
+      { timestamp: '2024-01-15', steps: 3000, sleepHours: 7, waterMl: 2000, heartRateResting: 65, heartRateActive: 120 },
+    ];
+    const result = aggregateByGranularity(sparse, 'week');
+    expect(result.length).toBeGreaterThanOrEqual(3);
+    const missingWeek = result.find((p) => p.steps === null);
+    expect(missingWeek).toBeDefined();
+  });
+
+  it('月粒度补全缺失月的时间点', () => {
+    const sparse: SeedPoint[] = [
+      { timestamp: '2024-01-15', steps: 1000, sleepHours: 7, waterMl: 2000, heartRateResting: 65, heartRateActive: 120 },
+      { timestamp: '2024-03-15', steps: 3000, sleepHours: 7, waterMl: 2000, heartRateResting: 65, heartRateActive: 120 },
+    ];
+    const result = aggregateByGranularity(sparse, 'month');
+    expect(result.length).toBe(3);
+    expect(result[1].steps).toBeNull();
+  });
+});
+
+describe('时间粒度辅助函数', () => {
+  describe('getWeekMonday', () => {
+    it('普通周一对齐', () => {
+      expect(getWeekMonday('2024-01-03')).toBe('2024-01-01');
+    });
+
+    it('周日返回前一周周一', () => {
+      expect(getWeekMonday('2024-01-07')).toBe('2024-01-01');
+    });
+
+    it('日本身是周一', () => {
+      expect(getWeekMonday('2024-01-01')).toBe('2024-01-01');
+    });
+  });
+
+  describe('getMonthFirst', () => {
+    it('返回当月第一天', () => {
+      expect(getMonthFirst('2024-06-15')).toBe('2024-06-01');
+      expect(getMonthFirst('2024-01-31')).toBe('2024-01-01');
+    });
+  });
+
+  describe('generateExpectedTimestamps', () => {
+    it('日粒度生成连续日期', () => {
+      const result = generateExpectedTimestamps('2024-01-01', '2024-01-05', 'day');
+      expect(result.length).toBe(5);
+      expect(result[0]).toBe('2024-01-01');
+      expect(result[4]).toBe('2024-01-05');
+    });
+
+    it('周粒度生成每周周一', () => {
+      const result = generateExpectedTimestamps('2024-01-01', '2024-01-14', 'week');
+      expect(result.length).toBe(2);
+      expect(result[0]).toBe('2024-01-01');
+      expect(result[1]).toBe('2024-01-08');
+    });
+
+    it('月粒度生成每月1号', () => {
+      const result = generateExpectedTimestamps('2024-01-15', '2024-03-20', 'month');
+      expect(result.length).toBe(3);
+      expect(result[0]).toBe('2024-01-01');
+      expect(result[2]).toBe('2024-03-01');
+    });
+
+    it('结果去重并排序', () => {
+      const result = generateExpectedTimestamps('2024-01-01', '2024-01-31', 'week');
+      for (let i = 1; i < result.length; i++) {
+        expect(result[i] > result[i - 1]).toBe(true);
+      }
+    });
   });
 });

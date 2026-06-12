@@ -29,7 +29,6 @@ router.get('/metrics', (req: Request, res: Response): void => {
   const previousRaw = filterByDateRange(healthSeedData, defaultRange.previousFrom, defaultRange.previousTo);
 
   const currentAggregated = aggregateByGranularity(currentRaw, granularity);
-  const previousAggregated = aggregateByGranularity(previousRaw, granularity);
 
   res.status(200).json({
     success: true,

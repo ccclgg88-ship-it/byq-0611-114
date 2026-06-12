@@ -21,6 +21,60 @@ export function avgNonNull(values: (number | null)[]): number {
   return nonNull.reduce((a, b) => a + b, 0) / nonNull.length;
 }
 
+function localDateStr(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function getWeekMonday(dateStr: string): string {
+  const d = new Date(`${dateStr}T00:00:00`);
+  const day = d.getDay();
+  const monday = new Date(d);
+  monday.setDate(d.getDate() - day + (day === 0 ? -6 : 1));
+  monday.setHours(0, 0, 0, 0);
+  return localDateStr(monday);
+}
+
+export function getMonthFirst(dateStr: string): string {
+  const d = new Date(`${dateStr}T00:00:00`);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+export function generateExpectedTimestamps(from: string, to: string, granularity: Granularity): string[] {
+  const result: string[] = [];
+  const startDate = new Date(`${from}T00:00:00`);
+  const endDate = new Date(`${to}T00:00:00`);
+  startDate.setHours(0, 0, 0, 0);
+  endDate.setHours(0, 0, 0, 0);
+
+  if (granularity === 'day') {
+    const cur = new Date(startDate);
+    while (cur <= endDate) {
+      result.push(localDateStr(cur));
+      cur.setDate(cur.getDate() + 1);
+    }
+  } else if (granularity === 'week') {
+    const cur = new Date(startDate);
+    while (cur <= endDate) {
+      result.push(getWeekMonday(localDateStr(cur)));
+      cur.setDate(cur.getDate() + 7);
+    }
+  } else {
+    const cur = new Date(startDate);
+    cur.setDate(1);
+    while (cur <= endDate) {
+      result.push(getMonthFirst(localDateStr(cur)));
+      cur.setMonth(cur.getMonth() + 1);
+    }
+  }
+
+  const unique = Array.from(new Set(result));
+  unique.sort();
+  return unique;
+}
+
 export function getDateRangeForGranularity(granularity: Granularity): { from: string; to: string; previousFrom: string; previousTo: string } {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -35,29 +89,44 @@ export function getDateRangeForGranularity(granularity: Granularity): { from: st
     previousTo.setDate(previousTo.getDate() - 31);
     previousFrom.setDate(previousFrom.getDate() - 61);
   } else if (granularity === 'week') {
-    from.setDate(from.getDate() - 7 * 12);
-    previousTo.setDate(previousTo.getDate() - 7 * 12 - 1);
-    previousFrom.setDate(previousFrom.getDate() - 7 * 24 - 1);
-  } else {
-    from.setMonth(from.getMonth() - 11);
-    from.setDate(1);
+    const day = to.getDay();
+    const weekStart = new Date(to);
+    weekStart.setDate(to.getDate() - day + (day === 0 ? -6 : 1));
+    weekStart.setHours(0, 0, 0, 0);
+    from = new Date(weekStart);
+    from.setDate(from.getDate() - 7 * 11);
+
     previousTo = new Date(from);
     previousTo.setDate(previousTo.getDate() - 1);
     previousFrom = new Date(previousTo);
-    previousFrom.setMonth(previousFrom.getMonth() - 11);
-    previousFrom.setDate(1);
+    previousFrom.setDate(previousFrom.getDate() - 7 * 12 + 1);
+  } else {
+    from = new Date(today.getFullYear(), today.getMonth() - 11, 1);
+    previousTo = new Date(today.getFullYear(), today.getMonth() - 11, 0);
+    previousFrom = new Date(previousTo.getFullYear(), previousTo.getMonth() - 11, 1);
   }
 
   return {
-    from: from.toISOString().split('T')[0],
-    to: to.toISOString().split('T')[0],
-    previousFrom: previousFrom.toISOString().split('T')[0],
-    previousTo: previousTo.toISOString().split('T')[0],
+    from: localDateStr(from),
+    to: localDateStr(to),
+    previousFrom: localDateStr(previousFrom),
+    previousTo: localDateStr(previousTo),
   };
 }
 
 export function filterByDateRange(points: SeedPoint[], from: string, to: string): SeedPoint[] {
   return points.filter((p) => p.timestamp >= from && p.timestamp <= to);
+}
+
+function emptySeedPoint(timestamp: string): SeedPoint {
+  return {
+    timestamp,
+    steps: null,
+    sleepHours: null,
+    waterMl: null,
+    heartRateResting: null,
+    heartRateActive: null,
+  };
 }
 
 export function aggregateByGranularity(points: SeedPoint[], granularity: Granularity): SeedPoint[] {
@@ -71,13 +140,9 @@ export function aggregateByGranularity(points: SeedPoint[], granularity: Granula
     const d = new Date(p.timestamp);
     let key: string;
     if (granularity === 'week') {
-      const weekStart = new Date(d);
-      const day = d.getDay();
-      weekStart.setDate(d.getDate() - day + (day === 0 ? -6 : 1));
-      weekStart.setHours(0, 0, 0, 0);
-      key = weekStart.toISOString().split('T')[0];
+      key = getWeekMonday(p.timestamp);
     } else {
-      key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+      key = getMonthFirst(p.timestamp);
     }
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(p);
@@ -85,17 +150,35 @@ export function aggregateByGranularity(points: SeedPoint[], granularity: Granula
 
   const result: SeedPoint[] = [];
   for (const [timestamp, group] of groups.entries()) {
+    const hasSteps = group.some((g) => g.steps !== null);
+    const hasSleep = group.some((g) => g.sleepHours !== null);
+    const hasWater = group.some((g) => g.waterMl !== null);
+    const hasResting = group.some((g) => g.heartRateResting !== null);
+    const hasActive = group.some((g) => g.heartRateActive !== null);
+
     result.push({
       timestamp,
-      steps: sumNonNull(group.map((g) => g.steps)),
-      sleepHours: parseFloat(avgNonNull(group.map((g) => g.sleepHours)).toFixed(1)),
-      waterMl: Math.round(avgNonNull(group.map((g) => g.waterMl))),
-      heartRateResting: Math.round(avgNonNull(group.map((g) => g.heartRateResting))),
-      heartRateActive: Math.round(avgNonNull(group.map((g) => g.heartRateActive))),
+      steps: hasSteps ? sumNonNull(group.map((g) => g.steps)) : null,
+      sleepHours: hasSleep ? parseFloat(avgNonNull(group.map((g) => g.sleepHours)).toFixed(1)) : null,
+      waterMl: hasWater ? Math.round(avgNonNull(group.map((g) => g.waterMl))) : null,
+      heartRateResting: hasResting ? Math.round(avgNonNull(group.map((g) => g.heartRateResting))) : null,
+      heartRateActive: hasActive ? Math.round(avgNonNull(group.map((g) => g.heartRateActive))) : null,
     });
   }
 
   result.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+  if (points.length > 0 && result.length > 0) {
+    const sorted = [...points].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const expected = generateExpectedTimestamps(sorted[0].timestamp, sorted[sorted.length - 1].timestamp, granularity);
+    const resultMap = new Map(result.map((r) => [r.timestamp, r]));
+    const padded: SeedPoint[] = [];
+    for (const ts of expected) {
+      padded.push(resultMap.get(ts) || emptySeedPoint(ts));
+    }
+    return padded;
+  }
+
   return result;
 }
 

@@ -84,12 +84,24 @@ export default function HealthDashboard() {
     if (allSeedPoints.length === 0) return [];
 
     if (brushRange) {
-      return filterByDateRange(allSeedPoints, brushRange.from, brushRange.to);
+      const raw = filterByDateRange(allSeedPoints, brushRange.from, brushRange.to);
+      return aggregateByGranularity(raw, granularity);
     }
 
     const { from, to } = getDateRangeForGranularity(granularity);
     const raw = filterByDateRange(allSeedPoints, from, to);
     return aggregateByGranularity(raw, granularity);
+  }, [allSeedPoints, brushRange, granularity]);
+
+  const dailyPoints: SeedPoint[] = useMemo(() => {
+    if (allSeedPoints.length === 0) return [];
+
+    if (brushRange) {
+      return filterByDateRange(allSeedPoints, brushRange.from, brushRange.to);
+    }
+
+    const { from, to } = getDateRangeForGranularity(granularity);
+    return filterByDateRange(allSeedPoints, from, to);
   }, [allSeedPoints, brushRange, granularity]);
 
   const loadData = useCallback(async () => {
@@ -288,6 +300,7 @@ export default function HealthDashboard() {
             onBrush={handleBrush}
             onBrushReset={resetBrush}
             isMobile={isMobile}
+            granularity={granularity}
           />
 
           <SleepBarChart
@@ -298,7 +311,7 @@ export default function HealthDashboard() {
 
           <WaterRingChart points={displayPoints} isMobile={isMobile} />
 
-          <CalendarHeatmap points={displayPoints} isMobile={isMobile} />
+          <CalendarHeatmap points={dailyPoints} isMobile={isMobile} />
 
           <HeartRateChart points={displayPoints} isMobile={isMobile} />
         </div>

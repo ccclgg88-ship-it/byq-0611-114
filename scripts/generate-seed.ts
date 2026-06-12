@@ -27,49 +27,54 @@ function randomNull(nullChance: number = 0.05): boolean {
   return Math.random() < nullChance;
 }
 
-function generate90DaysSeed(): SeedPoint[] {
+const SEED_DAYS = 540;
+
+function generateSeed(): SeedPoint[] {
   const data: SeedPoint[] = [];
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  for (let i = 89; i >= 0; i--) {
+  for (let i = SEED_DAYS - 1; i >= 0; i--) {
     const date = new Date(today);
     date.setDate(date.getDate() - i);
 
     const isWeekend = date.getDay() === 0 || date.getDay() === 6;
 
-    let steps: number | null = randomNull(0.03)
+    const steps: number | null = randomNull(0.03)
       ? null
       : isWeekend
       ? randomInt(2000, 8000)
       : randomInt(5000, 15000);
 
-    let sleepHours: number | null = randomNull(0.05)
+    const sleepHours: number | null = randomNull(0.05)
       ? null
       : randomFloat(5.0, 9.5, 1);
 
-    let waterMl: number | null = randomNull(0.07)
+    const waterMl: number | null = randomNull(0.07)
       ? null
       : randomInt(1000, 3000);
 
-    let heartRateResting: number | null = randomNull(0.04)
+    const heartRateResting: number | null = randomNull(0.04)
       ? null
       : randomInt(55, 80);
 
-    let heartRateActive: number | null = randomNull(0.04)
+    const heartRateActive: number | null = randomNull(0.04)
       ? null
       : randomInt(100, 160);
 
+    let finalSteps = steps;
+    let finalWater = waterMl;
+
     if (i % 7 === 3) {
-      steps = null;
-      waterMl = null;
+      finalSteps = null;
+      finalWater = null;
     }
 
     data.push({
       timestamp: date.toISOString().split('T')[0],
-      steps,
+      steps: finalSteps,
       sleepHours,
-      waterMl,
+      waterMl: finalWater,
       heartRateResting,
       heartRateActive,
     });
@@ -78,7 +83,7 @@ function generate90DaysSeed(): SeedPoint[] {
   return data;
 }
 
-const seedData = generate90DaysSeed();
+const seedData = generateSeed();
 
 const outputPath = path.join(__dirname, '../../api/data/health-seed.json');
 writeFileSync(outputPath, JSON.stringify(seedData, null, 2), 'utf-8');

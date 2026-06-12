@@ -9,7 +9,7 @@ import {
   MarkLineComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import type { MetricSeries, BrushRange } from '@/types/health';
+import type { MetricSeries, BrushRange, Granularity } from '@/types/health';
 import ChartCard from './ChartCard';
 
 echarts.use([ELineChart, GridComponent, TooltipComponent, DataZoomComponent, MarkLineComponent, CanvasRenderer]);
@@ -20,34 +20,63 @@ interface StepsLineChartProps {
   onBrush: (range: BrushRange | null) => void;
   onBrushReset: () => void;
   isMobile: boolean;
+  granularity: Granularity;
 }
 
-export default function StepsLineChart({ series, brushRange, onBrush, onBrushReset, isMobile }: StepsLineChartProps) {
+export default function StepsLineChart({
+  series,
+  brushRange,
+  onBrush,
+  onBrushReset,
+  isMobile,
+  granularity,
+}: StepsLineChartProps) {
   const chartRef = useRef<ReactEChartsCore>(null);
 
   const dates = useMemo(() => series.data.map((d) => d.timestamp), [series.data]);
   const values = useMemo(() => series.data.map((d) => d.value), [series.data]);
 
-  const hasNull = useMemo(() => values.some((v) => v === null), [values]);
+  const targetSteps = useMemo(() => {
+    if (granularity === 'day') return 8000;
+    if (granularity === 'week') return 8000 * 7;
+    return 8000 * 30;
+  }, [granularity]);
+
+  const targetLabel = useMemo(() => {
+    if (granularity === 'day') return '目标 8000步';
+    if (granularity === 'week') return '目标 5.6万步/周';
+    return '目标 24万步/月';
+  }, [granularity]);
+
+  const xAxisFormatter = useMemo(() => {
+    if (granularity === 'day') return (v: string) => v.slice(5);
+    if (granularity === 'week') return (v: string) => `${v.slice(5).replace('-', '/')}周`;
+    return (v: string) => `${v.slice(0, 7).replace('-', '/')}`;
+  }, [granularity]);
 
   const option = useMemo(
     () => ({
       tooltip: {
         trigger: 'axis' as const,
-        formatter: (params: any) => {
-          const p = Array.isArray(params) ? params[0] : params;
+        formatter: (params: unknown) => {
+          const arr = Array.isArray(params) ? params : [params];
+          if (arr.length === 0) return '';
+          const p = arr[0] as { axisValue?: string; marker?: string; value?: number | null };
           const val = p.value;
-          const display = val === null || val === undefined ? '无记录' : `${val} 步`;
-          return `${p.axisValue}<br/>${p.marker} ${display}`;
+          const display =
+            val === null || val === undefined
+              ? '无记录'
+              : `${val.toLocaleString()} 步`;
+          return `${p.axisValue || ''}<br/>${p.marker || ''} ${display}`;
         },
       },
-      grid: { left: 50, right: 20, top: 20, bottom: isMobile ? 50 : 30 },
+      grid: { left: 60, right: 20, top: 20, bottom: isMobile ? 50 : 30 },
       xAxis: {
         type: 'category' as const,
         data: dates,
         axisLabel: {
           fontSize: 10,
-          formatter: (v: string) => v.slice(5),
+          formatter: xAxisFormatter,
           rotate: isMobile ? 45 : 0,
         },
         boundaryGap: false,
@@ -57,6 +86,12 @@ export default function StepsLineChart({ series, brushRange, onBrush, onBrushRes
         name: '步',
         nameTextStyle: { fontSize: 11, color: '#94a3b8' },
         splitLine: { lineStyle: { type: 'dashed' as const, color: '#e2e8f0' } },
+        axisLabel: {
+          formatter: (v: number) => {
+            if (v >= 10000) return `${(v / 10000).toFixed(0)}万`;
+            return String(v);
+          },
+        },
       },
       series: [
         {
@@ -78,7 +113,12 @@ export default function StepsLineChart({ series, brushRange, onBrush, onBrushRes
             silent: true,
             symbol: 'none' as const,
             lineStyle: { color: '#f59e0b', type: 'dashed' as const, width: 1 },
-            data: [{ yAxis: 8000, label: { formatter: '目标 8000步', fontSize: 10, color: '#f59e0b' } }],
+            data: [
+              {
+                yAxis: targetSteps,
+                label: { formatter: targetLabel, fontSize: 10, color: '#f59e0b' },
+              },
+            ],
           },
         },
       ],
@@ -93,19 +133,20 @@ export default function StepsLineChart({ series, brushRange, onBrush, onBrushRes
             },
           ],
     }),
-    [dates, values, hasNull, isMobile, brushRange],
+    [dates, values, isMobile, brushRange, targetSteps, targetLabel, xAxisFormatter],
   );
 
   const handleEvents = useMemo(
     () => ({
-      datazoom: (params: any) => {
+      datazoom: (_params: unknown) => {
         const chart = chartRef.current?.getEchartsInstance();
         if (!chart) return;
-        const opt = chart.getOption();
-        const dz = opt.dataZoom as any[];
+        const opt = chart.getOption() as { dataZoom?: Array<{ start?: number; end?: number }> };
+        const dz = opt.dataZoom;
         if (!dz || dz.length === 0) return;
         const start = dz[0].start;
         const end = dz[0].end;
+        if (start === undefined || end === undefined) return;
         if (start === 0 && end === 100) {
           onBrush(null);
           return;
